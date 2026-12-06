@@ -16,6 +16,16 @@ export async function eyeletsReady(d, cfg) {
   catch (e) { if (missing(e)) return false; throw e; }
 }
 
+// For the storefront in one step: the help line and the active choices, or null while switched off or not set
+// up. The two lookups run side by side (each one is a trip to the database), so this costs one round trip.
+export async function publicEyelets(d, cfg) {
+  if (!cfg.eyelets || !cfg.eyelets.enabled) return null;
+  try {
+    const [choices] = await Promise.all([loadChoices(d), d.select('products', 'select=eyelets&limit=1')]);
+    return choices.length ? { help: HELP, choices: publicChoices(choices) } : null;
+  } catch (e) { if (missing(e)) return null; throw e; }
+}
+
 // The active choices, in dropdown order. The default ("No eyelets") is first unless staff moved it.
 export async function loadChoices(d) {
   const rows = await d.select('eyelet_choices', 'select=id,label,price_rule,amount,count_mode,fixed_count,spacing_mm,position,is_default&active=is.true&order=position,label');

@@ -84,3 +84,12 @@ test('no em dashes in the eyelets code, SQL or guide', () => {
     assert.ok(!fs.readFileSync(u, 'utf8').includes('\u2014'), f);
   }
 });
+
+test('the storefront starts loading the eyelets as the site opens and draws the field with the other options', () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /\nloadEyelets\(\); GYA\.applyCache\(\);[^\n]*route\(\)/);            // before the first page is drawn
+  assert.ok(!html.includes(`'<div class="opt" id="eyOpt" hidden></div>'`));                 // never an empty, hidden box waiting
+  assert.match(html, /id="eyOpt" data-sig=/);
+  assert.match(html, /<option selected>No eyelets<\/option><option disabled>\$\{err\?/);     // "No eyelets" while the rest load
+  assert.match(html, /Couldn\\'t load eyelet options\. Please refresh the page or call us\./);
+});

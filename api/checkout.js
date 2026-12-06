@@ -7,7 +7,7 @@ import { customerView } from './_lib/shipping/engine.js';
 import { receive } from './webhooks.js';
 import { discountsReady } from './_lib/discounts.js';
 import { invoicesReady, signedFile } from './_lib/invoices.js';
-import { eyeletsReady, loadChoices, publicChoices, HELP as EYELET_HELP } from './_lib/eyelets.js';
+import { publicEyelets } from './_lib/eyelets.js';
 
 const UPLOAD_OK = ['paid', 'in_production'];   // artwork can be added online until the order is dispatched
 
@@ -22,16 +22,22 @@ function providers(cfg) {
 export const GET = handle(async (req) => {
   const cfg = config(), u = new URL(req.url), action = u.searchParams.get('action');
   if (action === 'config') {
+    // What the storefront needs before it can show checkout and the Eyelets dropdown. Nothing in it is about
+    // the visitor, so Vercel's edge keeps a copy for a minute (and serves the last copy while it fetches a new
+    // one), which lets the product page show the eyelets straight away. The feature checks run side by side.
+    // A failed check is never kept: that answer goes out uncached so the next visitor asks again.
     const connected = !!(cfg.supabaseUrl && cfg.serviceKey);
-    let discounts = false, invoices = false;   // the "Have a discount code?" box only shows when codes are switched on and the tables exist
-    if (connected) { try { discounts = await discountsReady(db(cfg), cfg); } catch (e) { discounts = false; } }
-    // tax invoices on: checkout asks business buyers for their business name and ABN (both optional)
-    if (connected) { try { invoices = await invoicesReady(db(cfg), cfg); } catch (e) { invoices = false; } }
-    // eyelets on: the dropdown's choices, for products ticked to show it (prices are worked out again at checkout)
-    let eyelets = null;
-    if (connected) { try { const d = db(cfg); if (await eyeletsReady(d, cfg)) eyelets = { help: EYELET_HELP, choices: publicChoices(await loadChoices(d)) }; } catch (e) { eyelets = null; } }
-    return json({ providers: connected ? providers(cfg) : [], currency: 'AUD', discounts, ...(invoices ? { invoices: true } : {}),
-      ...(eyelets && eyelets.choices.length ? { eyelets } : {}) });
+    let failed = false;
+    const check = p => p.catch(() => { failed = true; return null; });
+    const d = connected ? db(cfg) : null;
+    const [discounts, invoices, eyelets] = connected ? await Promise.all([
+      check(discountsReady(d, cfg)),   // the "Have a discount code?" box: codes switched on and the table there
+      check(invoicesReady(d, cfg)),    // tax invoices: checkout asks business buyers for their name and ABN (optional)
+      check(publicEyelets(d, cfg)),    // the dropdown's choices for products ticked to show it (priced again at checkout)
+    ]) : [false, false, null];
+    return json({ providers: connected ? providers(cfg) : [], currency: 'AUD', discounts: !!discounts, ...(invoices ? { invoices: true } : {}),
+      ...(eyelets ? { eyelets } : {}) }, 200,
+      connected && !failed ? { 'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=86400' } : {});
   }
 
   if (action === 'status') {

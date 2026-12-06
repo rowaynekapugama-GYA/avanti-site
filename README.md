@@ -1,6 +1,6 @@
 # Avanti Print & Design, new storefront (v1)
 
-Version 2026.11.26. Release notes: `CHANGELOG.md`.
+Version 2026.12.06. Release notes: `CHANGELOG.md`.
 
 ## Eyelets on corflute (November 2026)
 

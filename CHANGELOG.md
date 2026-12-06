@@ -1,5 +1,23 @@
 # Changelog
 
+## 6 December 2026: Eyelets option shows straight away (version 2026.12.06)
+
+- Joey couldn't see the Eyelets option on standard size corflute. It was there, but it appeared 2 to 5
+  seconds after the rest of the page, because it waited for its own request to the shop server, which
+  ran five database checks one after another from Vercel's US server to the database in Australia, and
+  wasn't cached.
+- The Eyelets field is now drawn with the product's other options. Until the list arrives it shows
+  "No eyelets" (what is charged when nothing is chosen) and a greyed "Loading other choices" line, in
+  the same space, so nothing on the page moves. The list starts loading as the site opens, and a return
+  visit shows the last list straight away.
+- The shop server's checks now run side by side, and Vercel's edge keeps the answer for a minute
+  (a failed check is never kept). Changes in Commerce > Eyelets show on the site within about a minute.
+- If the list can't load, the field says so ("Couldn't load eyelet options. Please refresh the page or
+  call us.") and No eyelets can still be chosen. A priced choice can't be added to the cart until the
+  shop has confirmed the list.
+- No database change, and no price changes: every product's price through the full checkout quote is
+  the same before and after (1,092 priced lines).
+
 ## 26 November 2026: Eyelets dropdown on corflute (version 2026.11.26)
 
 - An **Eyelets** dropdown on standard size and custom size corflute, as Joey asked on 26 November.

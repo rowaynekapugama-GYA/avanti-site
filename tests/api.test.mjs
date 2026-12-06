@@ -1780,3 +1780,24 @@ test('eyelets: orders placed before the change still show the same way in the da
   delete process.env.INVOICES_ENABLED; delete process.env.EYELETS_ENABLED;
   await eyReset(false);
 });
+
+test('checkout config: the checks run side by side, the edge keeps a healthy answer for a minute, a failed one never', async () => {
+  await eyReset(true); process.env.DISCOUNTS_ENABLED = 'true'; process.env.INVOICES_ENABLED = 'true';
+  const real = globalThis.fetch; let now = 0, most = 0;
+  globalThis.fetch = async (...a) => { now++; most = Math.max(most, now); try { return await real(...a); } finally { now--; } };
+  let r;
+  try { r = await call(checkout.GET, '/api/checkout?action=config'); } finally { globalThis.fetch = real; }
+  assert.equal(r.status, 200);
+  assert.equal(r.data.eyelets.choices.length, 3);
+  assert.equal(r.data.discounts, true); assert.equal(r.data.invoices, true);
+  assert.ok(most >= 4, `database lookups at once: ${most}`);                       // discounts, invoices, the choices, the products column
+  assert.match(r.headers.get('cache-control'), /^public, max-age=0, s-maxage=60, stale-while-revalidate=\d+$/);
+  // the database can't be reached: checkout still gets its providers, nothing is switched on, and nothing is kept
+  const url = process.env.SUPABASE_URL; process.env.SUPABASE_URL = 'http://127.0.0.1:9';
+  try { r = await call(checkout.GET, '/api/checkout?action=config'); } finally { process.env.SUPABASE_URL = url; }
+  assert.equal(r.status, 200);
+  assert.equal(r.data.eyelets, undefined); assert.equal(r.data.discounts, false);
+  assert.ok(r.data.providers.length > 0);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  delete process.env.EYELETS_ENABLED; delete process.env.DISCOUNTS_ENABLED; delete process.env.INVOICES_ENABLED; await eyReset(false);
+});

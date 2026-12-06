@@ -26,7 +26,7 @@ Both products always show the same list, so you only set it up once.
    example under the choice shows what a 600 × 400 and a 1200 × 2400 sign would get.
 6. Click **Save choices**.
 
-Changes show on the website as soon as you save. Customers see the number of eyelets and the extra cost
+Changes show on the website within about a minute of saving (refresh the page to see them). Customers see the number of eyelets and the extra cost
 before they add the sign to their cart.
 
 ## Change a price or a label

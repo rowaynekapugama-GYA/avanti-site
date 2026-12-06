@@ -1,6 +1,6 @@
 {
   "name": "avanti-site",
-  "version": "2026.11.26",
+  "version": "2026.12.06",
   "private": true,
   "type": "module",
   "description": "Avanti Print & Design storefront: static site plus serverless API for checkout, orders and email.",

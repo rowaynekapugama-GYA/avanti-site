@@ -4610,13 +4610,43 @@ function customM2(opts){ const m=opts&&String(opts['Custom size']||'').match(/^\
 /* ---- Eyelets (EYELETS_ENABLED) ----
    The choices come from the shop server, which also works the price out again at checkout: this copy only
    shows the customer the count and the cost before they add to cart. Same rule as api/_lib/eyelets.js. */
-const EYE={state:'idle', choices:[], help:''}; let eyeP=null;
+const EYE={state:'idle', choices:[], help:'', fresh:false, failed:false}; let eyeP=null;
+const EYE_KEY='avanti.eyelets.v1', EYE_HELP='Metal rings punched through the sign so you can hang it or tie it to a fence. Choose No eyelets if you don\'t need them.';
+// The last list this browser saw, so a return visit shows it straight away (the fresh list replaces it a moment later).
+try{ const c=JSON.parse(localStorage.getItem(EYE_KEY)||'null');
+  if(c&&Date.now()-c.at<7*864e5&&Array.isArray(c.choices)&&c.choices.length){ EYE.state='on'; EYE.choices=c.choices; EYE.help=c.help||''; } }catch(e){}
+// Started once when the site opens, alongside the catalogue, so the product page never waits for it to begin.
+// Tells any open product page and the cart when the list arrives (event "avanti:eyelets").
 function loadEyelets(){
-  if(!eyeP) eyeP = apiCall('/checkout?action=config').then(c=>{
-    if(c&&c.eyelets&&Array.isArray(c.eyelets.choices)&&c.eyelets.choices.length){ EYE.state='on'; EYE.choices=c.eyelets.choices; EYE.help=c.eyelets.help||''; }
-    else EYE.state='off'; }).catch(()=>{ EYE.state='off'; });
+  if(eyeP) return eyeP;
+  const get=()=>apiCall('/checkout?action=config');
+  eyeP = get().catch(()=>new Promise(r=>setTimeout(r,1500)).then(get)).then(c=>{
+    const e=c&&c.eyelets;
+    if(e&&Array.isArray(e.choices)&&e.choices.length){ EYE.state='on'; EYE.choices=e.choices; EYE.help=e.help||'';
+      try{ localStorage.setItem(EYE_KEY, JSON.stringify({at:Date.now(), help:EYE.help, choices:EYE.choices})); }catch(x){} }
+    else { EYE.state='off'; EYE.choices=[]; try{ localStorage.removeItem(EYE_KEY); }catch(x){} }
+    EYE.fresh=true; EYE.failed=false;
+  }).catch(()=>{ EYE.failed=true; if(EYE.state!=='on') EYE.state='error'; })
+    .then(()=>{ try{ window.dispatchEvent(new Event('avanti:eyelets')); }catch(x){} });
   return eyeP;
 }
+/* The Eyelets field on a product page. It is drawn with the other options, never later: with the list when this
+   browser has it, otherwise "No eyelets" (what the shop charges when nothing is chosen) while the rest load. */
+function eyFieldHTML(p, keep){
+  const help=`<p class="opt-help" id="eyHelp">${esc(EYE.help||EYE_HELP)}</p><p class="opt-help opt-help-strong" id="eyNote" aria-live="polite"></p>`;
+  if(EYE.state==='on'){
+    const has=keep&&EYE.choices.some(c=>c.label===keep);
+    return `<label for="eySel">Eyelets</label><select data-opt="Eyelets" id="eySel" aria-describedby="eyHelp eyNote">${EYE.choices.map(c=>`<option${has?(c.label===keep?' selected':''):(c.default?' selected':'')}>${esc(c.label)}</option>`).join('')}</select>${help}`; }
+  if(EYE.state==='off'){
+    if(!(p.opts&&p.opts.Eyelets)) return '';
+    return `<label for="eySel">Eyelets</label><select data-opt="Eyelets" id="eySel"><option value="">Choose eyelets</option>${p.opts.Eyelets.map(o=>`<option${o===keep?' selected':''}>${esc(o)}</option>`).join('')}</select>`; }
+  const err=EYE.state==='error';
+  return `<label for="eySel">Eyelets</label><select id="eySel" aria-describedby="eyHelp eyNote"${err?'':' aria-busy="true"'}><option selected>No eyelets</option><option disabled>${err?'Other choices couldn\'t load':'Loading other choices…'}</option></select>${help}${err?'<p class="opt-help opt-help-strong" id="eyErr" role="alert">Couldn\'t load eyelet options. Please refresh the page or call us.</p>':''}`;
+}
+const eySig=p=>EYE.state+'|'+(EYE.state==='on'?EYE.choices.map(c=>c.label+(c.default?'*':'')).join('|')+'|'+EYE.help:EYE.state==='off'&&p.opts&&p.opts.Eyelets?p.opts.Eyelets.join('|'):'');
+// A priced choice can't go in the cart until the shop has confirmed this browser's list (the server prices it again anyway).
+const eyPending=()=>{ const s=document.getElementById('eySel'); if(!s||EYE.fresh||EYE.state!=='on') return false;
+  const c=EYE.choices.find(x=>x.label===s.value); return !!(c&&c.rule!=='none'); };
 function eySize(opts){
   const m=String((opts&&(opts['Custom size']||opts.Size))||'').match(/(\d{1,5}(?:\.\d+)?)\s*(?:mm)?\s*W?\s*[×xX*]\s*(\d{1,5}(?:\.\d+)?)/); if(!m) return null;
   let w=+m[1], h=+m[2]; const o=String(opts.Orientation||'');
@@ -4673,7 +4703,6 @@ function setQty(key, qty){ const l = cart.lines.find(l=>l.key===key); if(!l) ret
 function cartTotal(){ return cart.lines.reduce((s,l)=>s+unitPrice(prod(l.slug),l.qty,l.opts)*l.qty,0); }
 function renderCart(){
   cart.lines = cart.lines.filter(l=>prod(l.slug));   // drop anything no longer sold
-  if(EYE.state==='idle' && cart.lines.some(l=>prod(l.slug).ey)) loadEyelets().then(()=>{ if(EYE.state==='on') renderCart(); });
   saveCart();
   const count = cart.lines.reduce((s,l)=>s+l.qty,0);
   $('#cartCount').textContent = count||'';
@@ -4926,7 +4955,7 @@ function pageProduct(slug){
         ${p.dims?`<div class="opt"><label>Wall width <span>mm</span></label><input id="dimW" type="number" min="707" placeholder="e.g. 3000" style="width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:var(--r)"></div><div class="opt"><label>Wall height <span>mm</span></label><input id="dimH" type="number" min="707" placeholder="e.g. 2400" style="width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:var(--r)"></div><div class="tpl-links" style="margin:2px 0 6px"><a href="#/product/wallpaper-sample?design=${p.s}">Order a sample · $10, posted in both finishes</a><a href="mailto:info@avantiprint.com.au?subject=${encodeURIComponent('Wallpaper installation enquiry: '+p.n)}">Installation enquiry</a></div>`:''}
         ${p.cdims?`<div class="opt-row"><div class="opt"><label>Width <span>mm${p.cdims.maxW&&p.cdims.maxH?` · up to ${Math.min(p.cdims.maxW,p.cdims.maxH)} × ${Math.max(p.cdims.maxW,p.cdims.maxH)} either way`:p.cdims.maxW?` · max ${p.cdims.maxW}`:''}</span></label><input id="cdW" type="number" min="50" ${p.cdims.maxW&&p.cdims.maxH?`max="${Math.max(p.cdims.maxW,p.cdims.maxH)}"`:p.cdims.maxW?`max="${p.cdims.maxW}"`:''} placeholder="e.g. 600" class="dim-in" inputmode="numeric"></div><div class="opt"><label>Height <span>mm${p.cdims.maxW&&p.cdims.maxH?'':p.cdims.maxH?` · max ${p.cdims.maxH}`:''}</span></label><input id="cdH" type="number" min="50" ${p.cdims.maxW&&p.cdims.maxH?`max="${Math.max(p.cdims.maxW,p.cdims.maxH)}"`:p.cdims.maxH?`max="${p.cdims.maxH}"`:''} placeholder="e.g. 900" class="dim-in" inputmode="numeric"></div></div><p class="cd-msg" id="cdMsg" role="status" aria-live="polite"></p>`:''}
         ${p.opts?Object.entries(p.opts).filter(([k])=>!(p.ey&&k==='Eyelets')).map(([k,v])=>(k==='Colour'&&p.swatches)? swatchHTML(k,v,p.swatches) : `<div class="opt"><label>${k}${isPack?'<span>price varies by size</span>':''}</label><select data-opt="${esc(k)}"><option value="">Choose ${k.toLowerCase()}</option>${v.map(o=>`<option>${esc(o)}</option>`).join('')}</select></div>`).join(''):''}
-        ${p.ey?'<div class="opt" id="eyOpt" hidden></div>':''}
+        ${p.ey?(h=>`<div class="opt" id="eyOpt" data-sig="${esc(eySig(p))}"${h?'':' hidden'}>${h}</div>`)(eyFieldHTML(p)):''}
         ${p.fields?fieldsHTML(p):''}
         ${(!p.sold&&studioCfg(p))?artPanelHTML(p):''}
         ${TPLS[p.s]?`<div class="tpl-dl" id="tplDl"></div>`:''}
@@ -5239,7 +5268,8 @@ function wireProduct(){
       pbox.innerHTML = exact ? `<span>${money(vp)}</span><small>each · for your selection</small>`
         : vp===undefined ? `<span>Unavailable</span><small>this combination isn't sold online, try another, or contact us</small>` : pboxInit;
       if(addB){ addB.dataset.unavail = vp===undefined ? '1' : ''; addB.title = vp===undefined ? 'This combination is not available' : ''; } }
-    if(addB){ if(studio) studio.gate(); else addB.disabled = addB.dataset.unavail==='1'; if(p.cdims&&cdErr&&(+$('#cdW').value||+$('#cdH').value)) addB.disabled=true; }
+    if(addB){ if(studio) studio.gate(); else addB.disabled = addB.dataset.unavail==='1'; if(p.cdims&&cdErr&&(+$('#cdW').value||+$('#cdH').value)) addB.disabled=true;
+      if(eyPending()){ addB.disabled=true; addB.title='Checking the eyelets price'; } else if(addB.title==='Checking the eyelets price') addB.title=''; }
     $$('#tiers .row[data-min]').forEach(r=>r.classList.toggle('active', u===unitPrice(p,+r.dataset.min) && q>=+r.dataset.min && ![...$$('#tiers .row[data-min]')].some(x=>+x.dataset.min>+r.dataset.min && q>=+x.dataset.min)));
     let extra=''; if(p.dims){ const w=+$('#dimW').value, h=+$('#dimH').value; if(w&&h){ const m2=Math.max(0.5,(w*h)/1e6); extra=` · ${m2.toFixed(2)} m² = <b>${money(m2*p.p)}</b> per panel set`; } }
     if(p.cdims){ sub.innerHTML = cdTxt || `${money(p.p)} per m², enter your width and height for the exact price`; return; }
@@ -5247,15 +5277,16 @@ function wireProduct(){
   $('#qm').onclick=()=>{qty.value=Math.max(1,+qty.value-1);upd()}; $('#qp').onclick=()=>{qty.value=+qty.value+1;upd()}; qty.oninput=upd;
   $$('#dimW,#dimH,#cdW,#cdH').forEach(i=>i&&i.addEventListener('input',upd)); $$('#cdW,#cdH').forEach(i=>i&&i.addEventListener('blur',()=>setTimeout(()=>{ if(i.isConnected) upd(); },0)));
   $$('[data-opt]').forEach(s=>s.addEventListener('change',upd));
-  // Eyelets: the dropdown from the shop server when switched on, otherwise the product's own plain option (as before)
-  if(p.ey) loadEyelets().then(()=>{ const box=$('#eyOpt'); if(!box||!box.isConnected) return;
-    if(EYE.state==='on'){
-      box.innerHTML=`<label for="eySel">Eyelets</label><select data-opt="Eyelets" id="eySel" aria-describedby="eyHelp eyNote">${EYE.choices.map(c=>`<option${c.default?' selected':''}>${esc(c.label)}</option>`).join('')}</select>
-        <p class="opt-help" id="eyHelp">${esc(EYE.help)}</p><p class="opt-help opt-help-strong" id="eyNote" aria-live="polite"></p>`;
-    } else if(p.opts&&p.opts.Eyelets){
-      box.innerHTML=`<label>Eyelets</label><select data-opt="Eyelets"><option value="">Choose eyelets</option>${p.opts.Eyelets.map(o=>`<option>${esc(o)}</option>`).join('')}</select>`;
-    } else return;
-    box.hidden=false; box.querySelector('select').addEventListener('change',upd); upd(); });
+  // Eyelets: drawn with the page (see eyFieldHTML); when the shop's list arrives it is filled in where it is,
+  // keeping the customer's choice. Switched off: the product's own plain option (as before), or nothing.
+  if(p.ey){
+    const eySync=()=>{ const box=$('#eyOpt'); if(!box||!box.isConnected){ window.removeEventListener('avanti:eyelets', eySync); return; }
+      const sig=eySig(p);
+      if(sig!==box.dataset.sig){ const cur=$('#eySel'), keep=cur&&cur.hasAttribute('data-opt')?cur.value:'', h=eyFieldHTML(p, keep);
+        box.innerHTML=h; box.dataset.sig=sig; box.hidden=!h; const sel=box.querySelector('select'); if(sel) sel.addEventListener('change',upd); }
+      upd(); };
+    const sel0=$('#eySel'); if(sel0) sel0.addEventListener('change',upd);
+    window.addEventListener('avanti:eyelets', eySync); loadEyelets(); }
   $$('.sw').forEach(b=>b.onclick=()=>{ const sel=b.closest('.sw-opt').querySelector('select'); sel.value=b.dataset.sw;
     $$('.sw').forEach(x=>x.classList.toggle('on',x===b)); b.setAttribute('aria-checked','true');
     const nm=$('#swName'); if(nm) nm.textContent=b.dataset.sw; sel.dispatchEvent(new Event('change')); });
@@ -5267,6 +5298,7 @@ function wireProduct(){
   if(fnt) fnt.addEventListener('change',syncPv);
   syncPv();
   $('#addBtn').onclick=async()=>{
+    if(eyPending()){ toast('Just a moment, checking the eyelets price'); return; }
     const opts={}; let missing=null;
     $$('[data-opt]').forEach(s=>{ if(!s.value) missing=missing||s.dataset.opt; else opts[s.dataset.opt]=s.value; });
     if(p.dims){ const w=$('#dimW').value,h=$('#dimH').value; if(!w||!h){ toast('Enter your wall width and height first'); $('#dimW').focus(); return; } opts['Wall']=`${w} × ${h} mm`; }
@@ -5624,7 +5656,8 @@ function route(){
   if(after) after();
 }
 window.addEventListener('hashchange', route);
-GYA.applyCache(); restoreCart(); noteCampaign(); buildMenus(); renderCart(); route(); GYA.boot();
+window.addEventListener('avanti:eyelets', ()=>{ if(cart.lines.some(l=>{ const p=prod(l.slug); return p&&p.ey; })) renderCart(); });
+loadEyelets(); GYA.applyCache(); restoreCart(); noteCampaign(); buildMenus(); renderCart(); route(); GYA.boot();
 </script>
 </body>
 </html>
